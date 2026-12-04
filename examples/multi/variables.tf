@@ -1,11 +1,21 @@
-variable "custom_location_name" {
+variable "custom_location_id" {
   type        = string
-  description = "Enter the custom location name of your HCI cluster."
+  description = "The resource ID of the custom location attached to the Azure Local cluster."
 }
 
-variable "resource_group_name" {
+variable "image_id" {
   type        = string
-  description = "The resource group where the resources will be deployed."
+  description = "The default resource ID of the image to use for VM deployments."
+}
+
+variable "location" {
+  type        = string
+  description = "The Azure region in which to create the disposable VM resource group."
+}
+
+variable "logical_network_id" {
+  type        = string
+  description = "The default resource ID of the logical network to use for VM deployments."
 }
 
 variable "vm_admin_password" {
@@ -95,10 +105,34 @@ variable "private_ip_address" {
   description = "The private IP address of the NIC"
 }
 
+variable "resource_group_name" {
+  type        = string
+  default     = null
+  description = "The existing resource group where the VM resources will be deployed when use_existing_resource_group is true."
+}
+
+variable "use_existing_resource_group" {
+  type        = bool
+  default     = false
+  description = "Use resource_group_name instead of creating a uniquely named disposable resource group."
+}
+
 variable "v_cpu_count" {
   type        = number
   default     = 2
   description = "Number of vCPUs"
+}
+
+variable "virtual_machines" {
+  type = map(object({
+    image_id           = optional(string)
+    logical_network_id = optional(string)
+  }))
+  default = {
+    vm1 = {}
+    vm2 = {}
+  }
+  description = "VMs to create. Optional per-VM image and logical-network IDs override the shared defaults."
 }
 
 variable "vm_admin_username" {
