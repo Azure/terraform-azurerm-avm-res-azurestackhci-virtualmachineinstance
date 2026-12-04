@@ -4,6 +4,18 @@
 
 This deploys the module in its simplest form.
 
+An existing Azure Local cluster is required. Set `ARM_SUBSCRIPTION_ID` and supply
+`custom_location_id`, `image_id`, `logical_network_id`, `location`, `name`, and
+`vm_admin_password` through Terraform inputs. In AVM CI, the managed workflow
+projects those fixture resource IDs into the example after acquiring its shared
+environment lease.
+
+By default, the example creates a uniquely named resource group and destroys only
+that group after the test. Set `use_existing_resource_group` to `true` and provide
+`resource_group_name` to use an existing deployment group instead. The Azure
+Local cluster, image, logical network, and custom location are read-only
+prerequisites and are never created or destroyed by this example.
+
 ```hcl
 terraform {
   required_version = ">= 1.9, < 2.0"
@@ -11,17 +23,20 @@ terraform {
   required_providers {
     azapi = {
       source  = "azure/azapi"
-      version = "~> 2.0"
+      version = "~> 2.12"
     }
     azurerm = {
       source  = "hashicorp/azurerm"
       version = "~> 4.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.5"
+    }
   }
 }
 
 provider "azurerm" {
-  subscription_id = "0000000-0000-00000-000000"
   features {
     resource_group {
       prevent_deletion_if_contains_resources = false
@@ -29,44 +44,46 @@ provider "azurerm" {
   }
 }
 
-# This is required for resource modules
-data "azurerm_resource_group" "rg" {
-  name = var.resource_group_name
+data "azapi_client_config" "current" {}
+
+resource "random_uuid" "resource_group" {
+  count = var.use_existing_resource_group ? 0 : 1
 }
 
-data "azapi_resource" "customlocation" {
-  name      = var.custom_location_name
-  parent_id = data.azurerm_resource_group.rg.id
-  type      = "Microsoft.ExtendedLocation/customLocations@2021-08-15"
+locals {
+  resource_group_name = var.use_existing_resource_group ? var.resource_group_name : "avm-hci-vm-${random_uuid.resource_group[0].result}"
 }
 
-data "azapi_resource" "vm_image" {
-  name      = var.image_name
-  parent_id = data.azurerm_resource_group.rg.id
-  type      = var.is_marketplace_image ? "Microsoft.AzureStackHCI/marketplaceGalleryImages@2023-09-01-preview" : "Microsoft.AzureStackHCI/galleryImages@2023-09-01-preview"
+check "existing_resource_group_name" {
+  assert {
+    condition     = !var.use_existing_resource_group || (var.resource_group_name != null && trimspace(var.resource_group_name) != "")
+    error_message = "resource_group_name must be set when use_existing_resource_group is true."
+  }
 }
 
-data "azapi_resource" "logical_network" {
-  name      = var.logical_network_name
-  parent_id = data.azurerm_resource_group.rg.id
-  type      = "Microsoft.AzureStackHCI/logicalNetworks@2023-09-01-preview"
+resource "azapi_resource" "resource_group" {
+  count = var.use_existing_resource_group ? 0 : 1
+
+  location               = var.location
+  name                   = local.resource_group_name
+  parent_id              = "/subscriptions/${data.azapi_client_config.current.subscription_id}"
+  type                   = "Microsoft.Resources/resourceGroups@2024-03-01"
+  body                   = {}
+  response_export_values = []
 }
 
 # This is the module call
-# Do not specify location here due to the randomization above.
-# Leaving location as `null` will cause the module to use the resource group location
-# with a data source.
 module "test" {
   source = "../../"
 
   admin_password        = var.vm_admin_password
   admin_username        = var.vm_admin_username
-  custom_location_id    = data.azapi_resource.customlocation.id
-  image_id              = data.azapi_resource.vm_image.id
-  location              = data.azurerm_resource_group.rg.location
-  logical_network_id    = data.azapi_resource.logical_network.id
+  custom_location_id    = var.custom_location_id
+  image_id              = var.image_id
+  location              = var.location
+  logical_network_id    = var.logical_network_id
   name                  = var.name
-  resource_group_name   = var.resource_group_name
+  resource_group_name   = local.resource_group_name
   data_disk_params      = var.data_disk_params
   domain_join_password  = var.domain_join_password
   domain_join_user_name = var.domain_join_user_name
@@ -80,6 +97,8 @@ module "test" {
   memory_mb             = var.memory_mb
   private_ip_address    = var.private_ip_address
   v_cpu_count           = var.v_cpu_count
+
+  depends_on = [azapi_resource.resource_group]
 }
 ```
 
@@ -90,51 +109,52 @@ The following requirements are needed by this module:
 
 - <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) (>= 1.9, < 2.0)
 
-- <a name="requirement_azapi"></a> [azapi](#requirement\_azapi) (~> 2.0)
+- <a name="requirement_azapi"></a> [azapi](#requirement\_azapi) (~> 2.12)
 
 - <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) (~> 4.0)
+
+- <a name="requirement_random"></a> [random](#requirement\_random) (~> 3.5)
 
 ## Resources
 
 The following resources are used by this module:
 
-- [azapi_resource.customlocation](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/resource) (data source)
-- [azapi_resource.logical_network](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/resource) (data source)
-- [azapi_resource.vm_image](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/resource) (data source)
-- [azurerm_resource_group.rg](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/resource_group) (data source)
+- [azapi_resource.resource_group](https://registry.terraform.io/providers/azure/azapi/latest/docs/resources/resource) (resource)
+- [random_uuid.resource_group](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/uuid) (resource)
+- [azapi_client_config.current](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/client_config) (data source)
 
 <!-- markdownlint-disable MD013 -->
 ## Required Inputs
 
 The following input variables are required:
 
-### <a name="input_custom_location_name"></a> [custom\_location\_name](#input\_custom\_location\_name)
+### <a name="input_custom_location_id"></a> [custom\_location\_id](#input\_custom\_location\_id)
 
-Description: Enter the custom location name of your HCI cluster.
-
-Type: `string`
-
-### <a name="input_image_name"></a> [image\_name](#input\_image\_name)
-
-Description: Enter the name of the image you would like to use for the VM deployment
+Description: The resource ID of the custom location attached to the Azure Local cluster.
 
 Type: `string`
 
-### <a name="input_logical_network_name"></a> [logical\_network\_name](#input\_logical\_network\_name)
+### <a name="input_image_id"></a> [image\_id](#input\_image\_id)
 
-Description: Enter the name of the logical network you would like to use for the VM deployment
+Description: The resource ID of the image to use for the VM deployment.
+
+Type: `string`
+
+### <a name="input_location"></a> [location](#input\_location)
+
+Description: The Azure region in which to create the disposable VM resource group.
+
+Type: `string`
+
+### <a name="input_logical_network_id"></a> [logical\_network\_id](#input\_logical\_network\_id)
+
+Description: The resource ID of the logical network to use for the VM deployment.
 
 Type: `string`
 
 ### <a name="input_name"></a> [name](#input\_name)
 
 Description: Name of the VM resource
-
-Type: `string`
-
-### <a name="input_resource_group_name"></a> [resource\_group\_name](#input\_resource\_group\_name)
-
-Description: The resource group where the resources will be deployed.
 
 Type: `string`
 
@@ -238,14 +258,6 @@ Type: `bool`
 
 Default: `true`
 
-### <a name="input_is_marketplace_image"></a> [is\_marketplace\_image](#input\_is\_marketplace\_image)
-
-Description: Set to true if the referenced image is from Azure Marketplace.
-
-Type: `bool`
-
-Default: `true`
-
 ### <a name="input_memory_mb"></a> [memory\_mb](#input\_memory\_mb)
 
 Description: Memory in MB
@@ -261,6 +273,22 @@ Description: The private IP address of the NIC
 Type: `string`
 
 Default: `""`
+
+### <a name="input_resource_group_name"></a> [resource\_group\_name](#input\_resource\_group\_name)
+
+Description: The existing resource group where the VM resources will be deployed when use\_existing\_resource\_group is true.
+
+Type: `string`
+
+Default: `null`
+
+### <a name="input_use_existing_resource_group"></a> [use\_existing\_resource\_group](#input\_use\_existing\_resource\_group)
+
+Description: Use resource\_group\_name instead of creating a uniquely named disposable resource group.
+
+Type: `bool`
+
+Default: `false`
 
 ### <a name="input_v_cpu_count"></a> [v\_cpu\_count](#input\_v\_cpu\_count)
 

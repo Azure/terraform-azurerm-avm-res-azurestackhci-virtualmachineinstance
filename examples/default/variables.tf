@@ -1,16 +1,21 @@
-variable "custom_location_name" {
+variable "custom_location_id" {
   type        = string
-  description = "Enter the custom location name of your HCI cluster."
+  description = "The resource ID of the custom location attached to the Azure Local cluster."
 }
 
-variable "image_name" {
+variable "image_id" {
   type        = string
-  description = "Enter the name of the image you would like to use for the VM deployment"
+  description = "The resource ID of the image to use for the VM deployment."
 }
 
-variable "logical_network_name" {
+variable "location" {
   type        = string
-  description = "Enter the name of the logical network you would like to use for the VM deployment"
+  description = "The Azure region in which to create the disposable VM resource group."
+}
+
+variable "logical_network_id" {
+  type        = string
+  description = "The resource ID of the logical network to use for the VM deployment."
 }
 
 variable "name" {
@@ -29,11 +34,6 @@ variable "name" {
     condition     = can(regex("^[a-zA-Z0-9-]*$", var.name))
     error_message = "The name must contain only alphanumeric characters and hyphens"
   }
-}
-
-variable "resource_group_name" {
-  type        = string
-  description = "The resource group where the resources will be deployed."
 }
 
 variable "vm_admin_password" {
@@ -111,12 +111,6 @@ If it is set to false, then no telemetry will be collected.
 DESCRIPTION
 }
 
-variable "is_marketplace_image" {
-  type        = bool
-  default     = true
-  description = "Set to true if the referenced image is from Azure Marketplace."
-}
-
 variable "memory_mb" {
   type        = number
   default     = 8192
@@ -127,6 +121,18 @@ variable "private_ip_address" {
   type        = string
   default     = ""
   description = "The private IP address of the NIC"
+}
+
+variable "resource_group_name" {
+  type        = string
+  default     = null
+  description = "The existing resource group where the VM resources will be deployed when use_existing_resource_group is true."
+}
+
+variable "use_existing_resource_group" {
+  type        = bool
+  default     = false
+  description = "Use resource_group_name instead of creating a uniquely named disposable resource group."
 }
 
 variable "v_cpu_count" {
